@@ -9,6 +9,7 @@ const logger = createChildLogger('EMAIL');
 const resendApiKey = process.env.RESEND_API_KEY;
 const resendClient = resendApiKey ? new Resend(resendApiKey) : null;
 const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'NaviLearn EdTech <onboarding@resend.dev>';
+const resendTestRecipient = process.env.RESEND_TEST_RECIPIENT; // e.g. '0112shankar@gmail.com'
 
 // Create Nodemailer transporter from env variables as fallback
 let transporter;
@@ -28,22 +29,53 @@ if (hasSmtpConfig) {
 }
 
 /**
+ * Helper to execute Resend email send with automatic test recipient fallback
+ */
+const sendViaResend = async (targetEmail, subject, body, originalRecipient) => {
+  const recipient = resendTestRecipient || targetEmail;
+  const emailSubject = (resendTestRecipient && resendTestRecipient !== originalRecipient)
+    ? `[Test Mode for ${originalRecipient}] ${subject}`
+    : subject;
+
+  let { data, error } = await resendClient.emails.send({
+    from: resendFromEmail,
+    to: [recipient],
+    subject: emailSubject,
+    text: body,
+  });
+
+  // If unverified domain error occurs and test recipient fallback is available
+  if (error && error.message && error.message.includes('only send testing emails to your own email address')) {
+    const ownerEmailMatch = error.message.match(/\(([^)]+)\)/);
+    const ownerEmail = ownerEmailMatch ? ownerEmailMatch[1] : resendTestRecipient;
+
+    if (ownerEmail && recipient !== ownerEmail) {
+      logger.warn({ originalRecipient, redirectingTo: ownerEmail }, `[Resend Unverified Domain] Redirecting test email from ${originalRecipient} to registered account email (${ownerEmail})`);
+      const retryResult = await resendClient.emails.send({
+        from: resendFromEmail,
+        to: [ownerEmail],
+        subject: `[Redirected Test Email for ${originalRecipient}] ${subject}`,
+        text: body,
+      });
+      data = retryResult.data;
+      error = retryResult.error;
+    }
+  }
+
+  if (error) {
+    throw new Error(`[Resend Error] ${error.message || JSON.stringify(error)}`);
+  }
+
+  return data;
+};
+
+/**
  * Log and send email to learner via Resend HTTP API (primary) or SMTP / Mock
  */
 const sendEmail = async ({ learnerId, courseId, type, subject, body, emailAddress }) => {
   try {
     if (resendClient) {
-      const { data, error } = await resendClient.emails.send({
-        from: resendFromEmail,
-        to: [emailAddress],
-        subject,
-        text: body,
-      });
-
-      if (error) {
-        throw new Error(`[Resend Error] ${error.message || JSON.stringify(error)}`);
-      }
-
+      const data = await sendViaResend(emailAddress, subject, body, emailAddress);
       logger.info({ to: emailAddress, type, resendId: data?.id }, `[Resend HTTP Email Sent] Successfully sent ${type} email to ${emailAddress}`);
     } else if (hasSmtpConfig) {
       await transporter.sendMail({
@@ -92,17 +124,7 @@ const sendInviteEmail = async ({ name, email, inviteUrl }) => {
 
   try {
     if (resendClient) {
-      const { data, error } = await resendClient.emails.send({
-        from: resendFromEmail,
-        to: [email],
-        subject,
-        text: body,
-      });
-
-      if (error) {
-        throw new Error(`[Resend Error] ${error.message || JSON.stringify(error)}`);
-      }
-
+      const data = await sendViaResend(email, subject, body, email);
       console.log(`[Resend Email Service] Invitation email sent to ${email} (ID: ${data?.id})`);
     } else if (hasSmtpConfig) {
       await transporter.sendMail({

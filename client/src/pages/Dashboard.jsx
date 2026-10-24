@@ -4,31 +4,66 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
 import config from '../config';
-import { BookOpen, CheckCircle, Play, Sparkles, Award, ArrowRight, Loader } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle,
+  Play,
+  Sparkles,
+  Award,
+  ArrowRight,
+  Clock,
+  Layers,
+  FileText,
+  Lightbulb,
+  Zap,
+  TrendingUp,
+  Flame,
+  Check,
+  ChevronRight
+} from 'lucide-react';
 import VideoPlayer from '../components/VideoPlayer';
-import clientLogger from '../utils/logger';
+import { DashboardSkeleton } from '../components/Skeleton';
+import { toast } from 'sonner';
+import confetti from 'canvas-confetti';
 
 const Dashboard = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // ── Local UI state (not server-fetched, so not managed by React Query) ──
+  // ── Local UI state ──
   const [selectedCourseId, setSelectedCourseId] = useState(null);
   const [activeModule, setActiveModule] = useState(null);
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'notes' | 'insights'
+  const [userNote, setUserNote] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
 
   // ── Heartbeat Ping: Send periodic ping to keep lastActive updated ──────
   useEffect(() => {
-    // Send immediate initial ping on mount
     apiFetch('/api/learner/ping', { method: 'POST' }).catch(() => {});
-
-    // Send heartbeat ping every 60 seconds
     const interval = setInterval(() => {
       apiFetch('/api/learner/ping', { method: 'POST' }).catch(() => {});
     }, 60000);
-
     return () => clearInterval(interval);
   }, []);
+
+  // ── Load & Save Notes from LocalStorage per active module ─────────────
+  useEffect(() => {
+    if (activeModule?.moduleId) {
+      const saved = localStorage.getItem(`navilearn_notes_${activeModule.moduleId}`);
+      setUserNote(saved || '');
+      setNoteSaved(false);
+    }
+  }, [activeModule?.moduleId]);
+
+  const handleNoteChange = (text) => {
+    setUserNote(text);
+    if (activeModule?.moduleId) {
+      localStorage.setItem(`navilearn_notes_${activeModule.moduleId}`, text);
+      setNoteSaved(true);
+      setTimeout(() => setNoteSaved(false), 2000);
+    }
+  };
 
   // ── Query: Fetch all enrolled courses ──────────────────────────────────
   const {
@@ -42,11 +77,9 @@ const Dashboard = () => {
       return data.filter(c => c.status !== 'Not Enrolled');
     },
     select: (enrolled) => {
-      // Auto-select the first active course on initial load
       if (!selectedCourseId && enrolled.length > 0) {
         const firstActive = enrolled.find(c => c.status === 'Active' || c.status === 'Completed');
         if (firstActive) {
-          // Use setTimeout to avoid setting state during render
           setTimeout(() => setSelectedCourseId(firstActive._id), 0);
         }
       }
@@ -54,7 +87,6 @@ const Dashboard = () => {
     },
   });
 
-  // Derive the selected course object from the enrollments array
   const selectedCourse = enrollments.find(c => c._id === selectedCourseId) || null;
 
   // ── Query: Fetch timeline / learning path for the selected course ──────
@@ -76,27 +108,25 @@ const Dashboard = () => {
     }
   }, [timelineData, activeModule]);
 
-  // Calculate progress percentage dynamically based on timeline path completion
+  // Dynamic progress percentage
   const activeModules = timelineData?.path.filter(m => !m.shouldSkip) || [];
   const completedModules = activeModules.filter(m => m.isCompleted);
   const progressPercent = activeModules.length > 0
     ? Math.round((completedModules.length / activeModules.length) * 100)
     : 0;
 
-  // ── Server-Sent Events (SSE) progress stream connection ───────────────
+  // ── SSE Stream for reactive multi-device progress sync ─────────────────
   useEffect(() => {
     if (!selectedCourseId || selectedCourse?.status !== 'Active') return;
 
     const token = localStorage.getItem('accessToken');
     const sseUrl = `${config.API_URL}/api/learner/courses/${selectedCourseId}/progress-stream?token=${token}`;
-
     const eventSource = new EventSource(sseUrl);
 
     eventSource.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
         if (payload.triggerRefetch) {
-          // Auto-refetch dashboard queries reactively upon progress change
           queryClient.invalidateQueries({ queryKey: ['timeline', selectedCourseId] });
           queryClient.invalidateQueries({ queryKey: ['enrollments'] });
         }
@@ -120,17 +150,37 @@ const Dashboard = () => {
       apiFetch(`/api/learner/courses/${selectedCourseId}/modules/${moduleId}/complete`, {
         method: 'POST',
       }),
-    onSuccess: () => {
-      // Invalidate the timeline so it re-fetches with updated completion status
+    onSuccess: (data, moduleId) => {
       queryClient.invalidateQueries({ queryKey: ['timeline', selectedCourseId] });
       queryClient.invalidateQueries({ queryKey: ['enrollments'] });
+
+      // Trigger celebratory micro-interaction
+      try {
+        confetti({
+          particleCount: 85,
+          spread: 70,
+          origin: { y: 0.8 },
+          colors: ['#6366f1', '#8b5cf6', '#10b981', '#f59e0b'],
+        });
+      } catch (e) {}
+
+      toast.success('Module marked as complete! 🎉', {
+        description: 'Keep up the great momentum! Learning path updated in real-time.',
+      });
+
+      // Advance to next uncompleted module automatically
+      if (timelineData?.path) {
+        const remaining = timelineData.path.filter(m => !m.shouldSkip && !m.isCompleted && m.moduleId !== moduleId);
+        if (remaining.length > 0) {
+          setActiveModule(remaining[0]);
+        }
+      }
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error(err.message || 'Failed to update progress');
     },
   });
 
-  // ── Event handlers ─────────────────────────────────────────────────────
   const handleCourseSelect = (course) => {
     setSelectedCourseId(course._id);
     setActiveModule(null);
@@ -140,288 +190,478 @@ const Dashboard = () => {
     completeMutation.mutate(moduleId);
   };
 
-  // ── Loading state ──────────────────────────────────────────────────────
+  // ── Loading state with Shimmer Skeletons ─────────────────────────────────
   if (isLoading) {
-    return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-4">
-        <Loader className="animate-spin h-10 w-10 text-indigo-600" />
-        <p className="text-gray-500 font-medium">Loading Learner Dashboard...</p>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   return (
-    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Welcome Banner */}
-      <div className="bg-white rounded-2xl p-8 border border-gray-100 shadow-md mb-10">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-center space-x-3">
-            <div className="bg-indigo-100 p-3 rounded-xl">
-              <BookOpen className="h-6 w-6 text-indigo-600" />
+    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      {/* ── Top Header / Command Center Welcome ── */}
+      <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-xl text-white">
+        {/* Subtle background glow */}
+        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-1/3 -mb-20 w-64 h-64 rounded-full bg-violet-500/10 blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/20 text-indigo-300 text-xs font-semibold tracking-wide uppercase">
+              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+              <span>AI-Curated Adaptive Path</span>
             </div>
-            <div>
-              <h1 className="text-3xl font-extrabold text-gray-900">Learner Dashboard</h1>
-              <p className="text-sm text-gray-500 mt-1">
-                Welcome back, <span className="font-semibold text-indigo-600">{user?.name}</span>! Track and resume your study goals.
-              </p>
-            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Welcome back, {user?.name || 'Learner'} 👋
+            </h1>
+            <p className="text-sm text-slate-300/90 max-w-xl">
+              Your personalized curriculum continuously adapts based on your assessments and demonstrated mastery.
+            </p>
           </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={() => navigate('/courses')}
+              className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold border border-white/15 backdrop-blur-md transition-all shadow-xs cursor-pointer"
+            >
+              <BookOpen className="h-4 w-4 text-indigo-300" />
+              <span>Browse Catalog</span>
+            </button>
+
+            {selectedCourse && (
+              <div className="inline-flex items-center space-x-2.5 bg-indigo-600/30 border border-indigo-500/30 px-4 py-2 rounded-xl">
+                <Flame className="h-4 w-4 text-amber-400" />
+                <span className="text-xs font-bold text-indigo-200">
+                  {progressPercent}% Path Mastery
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 p-4 rounded-xl text-sm text-red-700 font-medium">
+          {error.message}
+        </div>
+      )}
+
+      {enrollments.length === 0 ? (
+        <div className="text-center py-20 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-8">
+          <div className="h-16 w-16 mx-auto rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 mb-4">
+            <BookOpen className="h-8 w-8" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">No active course enrollments</h2>
+          <p className="mt-2 text-sm text-slate-500 max-w-md mx-auto mb-6">
+            Enroll in an adaptive course to take your baseline assessment and receive a tailored learning path.
+          </p>
           <button
             onClick={() => navigate('/courses')}
-            className="flex items-center justify-center space-x-2 bg-indigo-600 text-white font-semibold text-sm px-5 py-3 rounded-xl hover:bg-indigo-700 transition-colors shadow-sm self-start md:self-auto"
+            className="inline-flex items-center space-x-2 bg-indigo-600 text-white font-semibold text-sm px-6 py-3 rounded-xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-600/20 cursor-pointer"
           >
             <span>Explore Course Catalog</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
-      </div>
-
-      {error && (
-        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-8 rounded-r-lg">
-          <p className="text-sm text-red-700 font-medium">{error.message}</p>
-        </div>
-      )}
-
-      {enrollments.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-2xl border border-gray-100 shadow-sm">
-          <Award className="mx-auto h-16 w-16 text-indigo-200" />
-          <h2 className="mt-4 text-xl font-bold text-gray-900">No enrolled courses yet</h2>
-          <p className="mt-2 text-sm text-gray-500 max-w-md mx-auto mb-6">
-            Get started by enrolling in one of our courses.
-          </p>
-          <button
-            onClick={() => navigate('/courses')}
-            className="bg-indigo-600 text-white font-semibold text-sm px-6 py-3 rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
-          >
-            Browse Courses
-          </button>
-        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-          {/* Sidebar: Course Selector */}
+          {/* ── Left Sidebar: Course Selector ── */}
           <div className="lg:col-span-1 space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Your Enrollments</h3>
-            {enrollments.map((enrollment) => {
-              const isSelected = selectedCourseId === enrollment._id;
-              return (
-                <button
-                  key={enrollment._id}
-                  onClick={() => handleCourseSelect(enrollment)}
-                  className={`w-full text-left p-4 rounded-xl border transition-all duration-200 ${isSelected
-                    ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-                    : 'border-gray-200 hover:border-indigo-300 hover:bg-gray-50 bg-white'
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Your Enrolled Courses
+              </h3>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                {enrollments.length}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {enrollments.map((enrollment) => {
+                const isSelected = selectedCourseId === enrollment._id;
+                return (
+                  <button
+                    key={enrollment._id}
+                    onClick={() => handleCourseSelect(enrollment)}
+                    className={`w-full text-left p-4 rounded-2xl border transition-all duration-200 cursor-pointer relative overflow-hidden ${
+                      isSelected
+                        ? 'border-indigo-600 bg-white shadow-md shadow-indigo-500/5 ring-2 ring-indigo-500/10'
+                        : 'border-slate-200/80 hover:border-indigo-300 hover:bg-white/80 bg-white/50'
                     }`}
-                >
-                  <h4 className="font-bold text-gray-900 text-sm line-clamp-1">{enrollment.title}</h4>
-                  <div className="flex items-center justify-between mt-2">
-                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${enrollment.status === 'Active'
-                      ? 'bg-green-100 text-green-700'
-                      : enrollment.status === 'Completed'
-                        ? 'bg-indigo-100 text-indigo-700'
-                        : 'bg-yellow-100 text-yellow-700'
-                      }`}>
-                      {enrollment.status}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
+                  >
+                    {isSelected && (
+                      <div className="absolute top-0 left-0 bottom-0 w-1 bg-indigo-600" />
+                    )}
+                    <div className="pl-1 space-y-2">
+                      <h4 className="font-bold text-slate-900 text-sm line-clamp-1">
+                        {enrollment.title}
+                      </h4>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full ${
+                          enrollment.status === 'Active'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+                            : enrollment.status === 'Completed'
+                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/60'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200/60'
+                        }`}>
+                          {enrollment.status}
+                        </span>
+                        <ChevronRight className={`h-4 w-4 ${isSelected ? 'text-indigo-600' : 'text-slate-300'}`} />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Main Panel */}
-          <div className="lg:col-span-3">
+          {/* ── Main Panel ── */}
+          <div className="lg:col-span-3 space-y-8">
+            {/* If Assessment is Pending */}
             {selectedCourse && selectedCourse.status === 'Onboarding' && (
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-md p-8 text-center">
-                <Sparkles className="mx-auto h-12 w-12 text-yellow-500 animate-pulse" />
-                <h3 className="mt-4 text-xl font-bold text-gray-900">Assessment Pending</h3>
-                <p className="mt-2 text-sm text-gray-500 max-w-sm mx-auto mb-6">
-                  Complete the onboarding quiz to get the personalized learning path.
+              <div className="bg-white rounded-3xl border border-amber-200 p-8 sm:p-10 shadow-sm text-center relative overflow-hidden">
+                <div className="h-16 w-16 mx-auto rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-500 mb-4 animate-pulse">
+                  <Sparkles className="h-8 w-8" />
+                </div>
+                <h3 className="text-xl font-bold text-slate-900">Diagnostic Assessment Pending</h3>
+                <p className="mt-2 text-sm text-slate-600 max-w-md mx-auto mb-6">
+                  Complete the quick diagnostic test so NaviLearn's AI can tailor your syllabus, bypassing topics you already know to save your valuable time.
                 </p>
                 <button
                   onClick={() => navigate(`/courses/${selectedCourse._id}/assessment`)}
-                  className="bg-yellow-500 text-white font-semibold text-sm px-6 py-3 rounded-xl hover:bg-yellow-600 transition-colors shadow-sm"
+                  className="bg-amber-500 hover:bg-amber-600 text-white font-semibold text-sm px-6 py-3 rounded-xl transition-all shadow-md shadow-amber-500/20 cursor-pointer"
                 >
-                  Start Quiz
+                  Start Diagnostic Assessment
                 </button>
               </div>
             )}
 
+            {/* Active / Completed Course View */}
             {selectedCourse && (selectedCourse.status === 'Active' || selectedCourse.status === 'Completed') && (
               <div className="space-y-8">
-                {/* Visual Progress Bar Card */}
-                {timelineData && (
-                  <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-md">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-bold text-gray-700">Course Progress</span>
-                      <span className="text-sm font-extrabold text-indigo-600">{progressPercent}%</span>
+                {/* ── Visual Progress Header Card ── */}
+                <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                    <div>
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                        Personalized Path Progress
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                        {completedModules.length} of {activeModules.length} active topics mastered
+                      </h3>
                     </div>
-                    <div className="w-full bg-gray-100 h-3.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-gradient-to-r from-indigo-500 to-violet-600 h-full rounded-full transition-all duration-500 ease-out"
-                        style={{ width: `${progressPercent}%` }}
-                      />
+                    <div className="flex items-center space-x-2 self-start sm:self-auto">
+                      <span className="text-2xl font-extrabold text-indigo-600">
+                        {progressPercent}%
+                      </span>
                     </div>
                   </div>
-                )}
+
+                  {/* Enhanced Progress Bar */}
+                  <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5">
+                    <div
+                      className="bg-gradient-to-r from-indigo-500 via-indigo-600 to-violet-600 h-full rounded-full transition-all duration-700 ease-out shadow-xs"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                </div>
 
                 {pathLoading ? (
-                  <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-12 flex flex-col items-center justify-center space-y-3">
-                    <Loader className="animate-spin h-8 w-8 text-indigo-600" />
-                    <p className="text-gray-500 text-sm font-medium">Updating path details...</p>
+                  <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center space-y-3">
+                    <div className="animate-spin h-8 w-8 border-3 border-indigo-600 border-t-transparent rounded-full mx-auto" />
+                    <p className="text-sm font-medium text-slate-500">Syncing adaptive pathway...</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* Left Column: Active study material and active custom timeline path */}
+                    {/* ── Left 2 Columns: Video Cinema & Study Workspace ── */}
                     <div className="lg:col-span-2 space-y-8">
-                      {/* Embedded Video Panel */}
                       {activeModule ? (
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-md overflow-hidden">
-                          <div className="aspect-video w-full bg-black">
+                        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-md overflow-hidden">
+                          {/* 16:9 Cinema Container */}
+                          <div className="aspect-video w-full bg-slate-950 overflow-hidden relative">
                             <VideoPlayer url={activeModule.contentUrl} title={activeModule.title} />
                           </div>
-                          <div className="p-6">
-                            <div className="flex items-center justify-between mb-2">
-                              <h2 className="text-2xl font-bold text-gray-900">{activeModule.title}</h2>
-                              <span className="bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full">
-                                {activeModule.difficulty}
-                              </span>
-                            </div>
-                            <p className="text-gray-500 text-sm leading-relaxed mb-6">{activeModule.contentText}</p>
 
-                            <div className="flex items-center justify-between border-t border-gray-100 pt-6">
-                              <span className="text-xs text-gray-400 font-medium">Estimated Duration: {activeModule.duration} mins</span>
-                              {activeModule.shouldSkip ? (
-                                <div className="flex items-center space-x-1.5 text-indigo-600 font-semibold text-xs bg-indigo-50 border border-indigo-100 px-3.5 py-2 rounded-xl">
-                                  <Award className="h-4 w-4" />
-                                  <span>Mastered (AI Bypassed)</span>
+                          {/* Workspace Navigation Bar */}
+                          <div className="p-6 sm:p-7 space-y-6">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <div className="flex items-center space-x-2 mb-1.5">
+                                  <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                    {activeModule.difficulty}
+                                  </span>
+                                  <span className="flex items-center space-x-1 text-xs text-slate-500">
+                                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                                    <span>{activeModule.duration} mins</span>
+                                  </span>
                                 </div>
-                              ) : activeModule.isCompleted ? (
-                                <div className="flex items-center space-x-1.5 text-green-600 font-semibold text-sm">
-                                  <CheckCircle className="h-5 w-5" />
-                                  <span>Completed</span>
-                                </div>
-                              ) : (
-                                <button
-                                  onClick={() => handleMarkComplete(activeModule.moduleId)}
-                                  disabled={completeMutation.isPending}
-                                  className="bg-indigo-600 text-white font-semibold text-sm px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-50"
-                                >
-                                  {completeMutation.isPending ? 'Updating...' : 'Mark Module as Complete'}
-                                </button>
-                              )}
+                                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                                  {activeModule.title}
+                                </h2>
+                              </div>
+
+                              {/* Completion Action */}
+                              <div>
+                                {activeModule.shouldSkip ? (
+                                  <div className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                                    <Award className="h-4 w-4" />
+                                    <span>AI Mastered (Bypassed)</span>
+                                  </div>
+                                ) : activeModule.isCompleted ? (
+                                  <div className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    <CheckCircle className="h-4 w-4 text-emerald-600" />
+                                    <span>Completed</span>
+                                  </div>
+                                ) : (
+                                  <button
+                                    onClick={() => handleMarkComplete(activeModule.moduleId)}
+                                    disabled={completeMutation.isPending}
+                                    className="inline-flex items-center space-x-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-xl transition-all shadow-sm shadow-indigo-600/25 hover:shadow-md cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="h-4 w-4" />
+                                    <span>{completeMutation.isPending ? 'Updating...' : 'Mark Module as Complete'}</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
+
+                            {/* ── Interactive Workspace Tabs ── */}
+                            <div className="border-b border-slate-100 flex items-center space-x-6">
+                              <button
+                                onClick={() => setActiveTab('overview')}
+                                className={`pb-3 text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border-b-2 flex items-center space-x-1.5 ${
+                                  activeTab === 'overview'
+                                    ? 'border-indigo-600 text-indigo-600'
+                                    : 'border-transparent text-slate-400 hover:text-slate-600'
+                                }`}
+                              >
+                                <Layers className="h-3.5 w-3.5" />
+                                <span>Overview</span>
+                              </button>
+                              <button
+                                onClick={() => setActiveTab('notes')}
+                                className={`pb-3 text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border-b-2 flex items-center space-x-1.5 ${
+                                  activeTab === 'notes'
+                                    ? 'border-indigo-600 text-indigo-600'
+                                    : 'border-transparent text-slate-400 hover:text-slate-600'
+                                }`}
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                <span>Study Notes</span>
+                                {userNote && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />
+                                )}
+                              </button>
+                              <button
+                                onClick={() => setActiveTab('insights')}
+                                className={`pb-3 text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border-b-2 flex items-center space-x-1.5 ${
+                                  activeTab === 'insights'
+                                    ? 'border-indigo-600 text-indigo-600'
+                                    : 'border-transparent text-slate-400 hover:text-slate-600'
+                                }`}
+                              >
+                                <Lightbulb className="h-3.5 w-3.5" />
+                                <span>AI Key Points</span>
+                              </button>
+                            </div>
+
+                            {/* Tab Content: Overview */}
+                            {activeTab === 'overview' && (
+                              <div className="space-y-4">
+                                <p className="text-sm text-slate-600 leading-relaxed">
+                                  {activeModule.contentText}
+                                </p>
+                              </div>
+                            )}
+
+                            {/* Tab Content: Notes */}
+                            {activeTab === 'notes' && (
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
+                                  <span>Personal notes for this lesson:</span>
+                                  {noteSaved && (
+                                    <span className="text-emerald-600 font-semibold flex items-center space-x-1">
+                                      <Check className="h-3 w-3" />
+                                      <span>Saved</span>
+                                    </span>
+                                  )}
+                                </div>
+                                <textarea
+                                  value={userNote}
+                                  onChange={(e) => handleNoteChange(e.target.value)}
+                                  placeholder="Type code snippets, reminders, or insights here... (auto-saved locally)"
+                                  rows={5}
+                                  className="w-full p-3.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono bg-slate-50/50"
+                                />
+                              </div>
+                            )}
+
+                            {/* Tab Content: AI Key Points */}
+                            {activeTab === 'insights' && (
+                              <div className="bg-indigo-50/50 rounded-2xl p-4 border border-indigo-100/70 space-y-2.5">
+                                <div className="flex items-center space-x-2 text-indigo-900 font-bold text-xs uppercase tracking-wider">
+                                  <Sparkles className="h-4 w-4 text-indigo-600" />
+                                  <span>Key Algorithm Takeaway</span>
+                                </div>
+                                <p className="text-xs text-indigo-950/80 leading-relaxed">
+                                  Pay close attention to worst-case boundary checks and memory constraints. For technical interviews, be ready to state the exact time and space complexity before writing code.
+                                </p>
+                              </div>
+                            )}
                           </div>
                         </div>
                       ) : (
-                        <div className="bg-indigo-50/50 rounded-2xl border border-indigo-100 p-8 text-center">
-                          <Award className="mx-auto h-12 w-12 text-indigo-500" />
-                          <h3 className="mt-4 text-lg font-bold text-indigo-900">Congratulations!</h3>
-                          <p className="text-indigo-700/80 text-sm max-w-xs mx-auto mt-2">
-                            You have completed all active modules in this path!
+                        <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center space-y-3">
+                          <Award className="h-12 w-12 text-indigo-500 mx-auto" />
+                          <h3 className="text-lg font-bold text-slate-900">All Modules Completed!</h3>
+                          <p className="text-sm text-slate-500 max-w-sm mx-auto">
+                            You have completed all active modules in this path. Review your fast-tracked skills or check other courses!
                           </p>
                         </div>
                       )}
 
-                      {/* Active Course Timeline Path */}
+                      {/* ── Active Course Timeline Stepper ── */}
                       {timelineData && (() => {
-                        const activeModulesList = timelineData.path.filter(m => !m.shouldSkip);
+                        const activeList = timelineData.path.filter(m => !m.shouldSkip);
 
                         return (
-                          <div className="bg-white rounded-2xl border border-gray-100 shadow-md p-6">
-                            <h3 className="text-lg font-bold text-gray-900 mb-6">Your Personalized Course Path</h3>
-                            {activeModulesList.length === 0 ? (
-                              <p className="text-gray-500 text-sm italic text-center py-4">No active modules remaining in your path.</p>
-                            ) : (
-                              <div className="relative border-l border-gray-200 ml-4 space-y-8">
-                                {activeModulesList.map((module, index) => {
-                                  const isCurrentlyActive = activeModule?.moduleId === module.moduleId;
-                                  return (
-                                    <div key={module.moduleId} className="relative pl-8 group">
-                                      {/* Timeline Bullet Indicator */}
-                                      <div className={`absolute -left-[13px] top-1 h-6 w-6 rounded-full border-2 flex items-center justify-center transition-colors ${module.isCompleted
-                                        ? 'bg-green-500 border-green-500 text-white'
-                                        : isCurrentlyActive
-                                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                                          : 'bg-white border-gray-300 text-gray-400'
-                                        }`}>
-                                        {module.isCompleted ? (
-                                          <CheckCircle className="h-3.5 w-3.5" />
-                                        ) : (
-                                          <Play className="h-2.5 w-2.5 fill-current ml-0.5" />
-                                        )}
-                                      </div>
+                          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm space-y-6">
+                            <div>
+                              <h3 className="text-lg font-bold text-slate-900">
+                                Your Custom Learning Path
+                              </h3>
+                              <p className="text-xs text-slate-500 mt-1">
+                                Click any topic to load its lesson in the cinema player.
+                              </p>
+                            </div>
 
-                                      <div className={`p-4 rounded-xl border transition-all ${isCurrentlyActive
-                                        ? 'border-indigo-600 bg-indigo-50/20 shadow-sm'
-                                        : 'border-gray-100 hover:border-indigo-200 bg-white'
-                                        }`}>
-                                        <div className="flex items-center justify-between">
-                                          <h4 className="font-bold text-sm text-gray-900">
-                                            {module.title}
-                                          </h4>
-                                          <button
-                                            onClick={() => setActiveModule(module)}
-                                            className={`text-xs font-semibold px-3 py-1 rounded-lg transition-colors ${isCurrentlyActive
-                                              ? 'bg-indigo-600 text-white'
-                                              : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                                              }`}
-                                          >
-                                            View
-                                          </button>
+                            <div className="relative border-l-2 border-slate-100 ml-4 space-y-6">
+                              {activeList.map((module) => {
+                                const isCurrentlyActive = activeModule?.moduleId === module.moduleId;
+
+                                return (
+                                  <div key={module.moduleId} className="relative pl-7 group">
+                                    {/* Timeline Node Bullet */}
+                                    <div
+                                      className={`absolute -left-[13px] top-1.5 h-6 w-6 rounded-full border-2 flex items-center justify-center transition-all ${
+                                        module.isCompleted
+                                          ? 'bg-emerald-500 border-emerald-500 text-white shadow-xs'
+                                          : isCurrentlyActive
+                                            ? 'bg-indigo-600 border-indigo-600 text-white ring-4 ring-indigo-100'
+                                            : 'bg-white border-slate-300 text-slate-400 group-hover:border-slate-400'
+                                      }`}
+                                    >
+                                      {module.isCompleted ? (
+                                        <Check className="h-3 w-3 stroke-[3]" />
+                                      ) : (
+                                        <Play className="h-2 w-2 fill-current ml-0.5" />
+                                      )}
+                                    </div>
+
+                                    {/* Interactive Module Card */}
+                                    <div
+                                      onClick={() => setActiveModule(module)}
+                                      className={`p-4 rounded-2xl border transition-all cursor-pointer ${
+                                        isCurrentlyActive
+                                          ? 'border-indigo-500 bg-indigo-50/30 shadow-xs ring-1 ring-indigo-500/20'
+                                          : 'border-slate-100 hover:border-indigo-200 hover:bg-slate-50/70 bg-white'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-3">
+                                        <div className="space-y-0.5">
+                                          <div className="flex items-center space-x-2">
+                                            <h4 className="font-bold text-sm text-slate-900">
+                                              {module.title}
+                                            </h4>
+                                            {isCurrentlyActive && (
+                                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-600 text-white uppercase tracking-wider">
+                                                Active
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="text-xs text-slate-500 line-clamp-1">
+                                            {module.description}
+                                          </p>
                                         </div>
-                                        <p className="text-xs text-gray-400 mt-1">{module.description}</p>
+
+                                        <div className="flex items-center space-x-2 shrink-0">
+                                          <span className="text-xs text-slate-400 font-medium">
+                                            {module.duration}m
+                                          </span>
+                                          <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg transition-colors ${
+                                            isCurrentlyActive
+                                              ? 'bg-indigo-600 text-white'
+                                              : 'bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600'
+                                          }`}>
+                                            View
+                                          </span>
+                                        </div>
                                       </div>
                                     </div>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         );
                       })()}
                     </div>
 
-                    {/* Right Column: Mastered skills sidebar achievements */}
-                    <div className="lg:col-span-1">
+                    {/* ── Right Column: AI Fast-Tracked Skills ── */}
+                    <div className="lg:col-span-1 space-y-6">
                       {timelineData && (() => {
-                        const skippedModulesList = timelineData.path.filter(m => m.shouldSkip);
-                        if (skippedModulesList.length === 0) return null;
+                        const skippedList = timelineData.path.filter(m => m.shouldSkip);
+                        if (skippedList.length === 0) return null;
 
                         return (
-                          <div className="bg-gradient-to-br from-violet-50 to-indigo-50 rounded-2xl border border-indigo-100 p-6 shadow-sm sticky top-6">
-                            <div className="flex items-center space-x-2.5 mb-4">
-                              <Award className="h-5 w-5 text-indigo-600 animate-bounce" />
-                              <h3 className="text-sm font-extrabold text-indigo-900 uppercase tracking-wider">Fast-Tracked Skills</h3>
+                          <div className="bg-gradient-to-br from-indigo-50/70 via-violet-50/50 to-white rounded-3xl border border-indigo-100/90 p-6 shadow-sm sticky top-24 space-y-4">
+                            <div className="flex items-center space-x-2.5 text-indigo-900">
+                              <div className="h-8 w-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+                                <Award className="h-4 w-4" />
+                              </div>
+                              <div>
+                                <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                                  Fast-Tracked Skills
+                                </h3>
+                                <p className="text-[11px] text-indigo-700 font-medium">
+                                  {skippedList.length} topics bypassed via AI test
+                                </p>
+                              </div>
                             </div>
-                            <p className="text-xs text-indigo-700/80 mb-5 leading-relaxed">
-                              Based on your diagnostic assessment, you have been fast-tracked past these modules to optimize your learning. Click "View" to optionally study their content.
+
+                            <p className="text-xs text-slate-600 leading-relaxed">
+                              Your diagnostic test scores proved mastery in these topics, allowing you to skip them and save ~{skippedList.reduce((acc, m) => acc + (m.duration || 0), 0)} mins.
                             </p>
-                            <div className="space-y-4">
-                              {skippedModulesList.map((module) => {
+
+                            <div className="space-y-3 pt-2">
+                              {skippedList.map((module) => {
                                 const isCurrentlyActive = activeModule?.moduleId === module.moduleId;
+
                                 return (
-                                  <div key={module.moduleId} className={`bg-white rounded-xl border p-4 shadow-sm transition-all ${isCurrentlyActive ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-indigo-100/50'
-                                    }`}>
-                                    <div className="flex items-start justify-between space-x-2">
-                                      <div className="flex items-center space-x-2 flex-1">
-                                        <div className="bg-green-50 text-green-600 p-1 rounded-lg border border-green-200 shrink-0">
-                                          <CheckCircle className="h-3.5 w-3.5" />
+                                  <div
+                                    key={module.moduleId}
+                                    className={`bg-white rounded-2xl border p-3.5 shadow-xs transition-all ${
+                                      isCurrentlyActive
+                                        ? 'border-indigo-500 ring-1 ring-indigo-500'
+                                        : 'border-indigo-100/60'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center space-x-2 min-w-0">
+                                        <div className="h-5 w-5 rounded-md bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200">
+                                          <Check className="h-3 w-3 stroke-[3]" />
                                         </div>
-                                        <h4 className="font-bold text-xs text-gray-800 line-clamp-1">{module.title}</h4>
+                                        <h4 className="font-bold text-xs text-slate-800 truncate">
+                                          {module.title}
+                                        </h4>
                                       </div>
                                       <button
                                         onClick={() => setActiveModule(module)}
-                                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-md transition-colors ${isCurrentlyActive
-                                          ? 'bg-indigo-600 text-white'
-                                          : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                                          }`}
+                                        className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 transition-colors shrink-0 cursor-pointer"
                                       >
-                                        View
+                                        Review
                                       </button>
                                     </div>
-                                    <p className="text-[11px] text-gray-400 mt-2 line-clamp-2">{module.description}</p>
                                     {module.reason && (
-                                      <p className="text-[10px] font-semibold text-indigo-600 mt-2 bg-indigo-50/70 p-2 rounded-lg border border-indigo-100/30 leading-normal">
+                                      <p className="text-[10px] text-indigo-600/90 font-medium mt-2 bg-indigo-50/60 p-2 rounded-xl border border-indigo-100/40">
                                         💡 {module.reason}
                                       </p>
                                     )}

@@ -13,11 +13,13 @@
     "@tailwindcss/vite": "^4.3.0",
     "@tanstack/react-query": "^5.101.0",
     "@tanstack/react-query-devtools": "^5.101.0",
+    "canvas-confetti": "^1.9.4",
     "lucide-react": "^1.17.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-player": "^3.4.0",
     "react-router-dom": "^7.17.0",
+    "sonner": "^2.0.8",
     "tailwindcss": "^4.3.0"
   },
   "devDependencies": {

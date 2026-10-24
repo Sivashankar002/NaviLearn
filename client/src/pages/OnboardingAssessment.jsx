@@ -2,15 +2,15 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../utils/api';
-import { Loader, Sparkles, CheckCircle, ArrowRight } from 'lucide-react';
-import clientLogger from '../utils/logger';
+import { Sparkles, CheckCircle, ArrowRight, ArrowLeft, BrainCircuit, Check, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import confetti from 'canvas-confetti';
 
 const OnboardingAssessment = () => {
   const { id: courseId } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // ── Local UI state (quiz navigation, not server state) ─────────────────
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState({});
 
@@ -24,7 +24,7 @@ const OnboardingAssessment = () => {
     queryFn: () => apiFetch(`/api/learner/courses/${courseId}/assessment`),
   });
 
-  const courseTitle = assessmentData?.title || '';
+  const courseTitle = assessmentData?.title || 'Course';
   const questions = assessmentData?.questions || [];
 
   // ── Mutation: Submit assessment answers ────────────────────────────────
@@ -35,21 +35,29 @@ const OnboardingAssessment = () => {
         body: JSON.stringify({ answers: formattedAnswers }),
       }),
     onSuccess: () => {
-      // Invalidate learner data so Dashboard and Catalog reflect the new status
       queryClient.invalidateQueries({ queryKey: ['enrollments'] });
       queryClient.invalidateQueries({ queryKey: ['learnerCourses'] });
+      try {
+        confetti({
+          particleCount: 100,
+          spread: 80,
+          origin: { y: 0.6 },
+        });
+      } catch (e) {}
+      toast.success('🎉 AI Path Generated!', {
+        description: 'Your diagnostic results were analyzed. Your custom curriculum is ready.',
+      });
       navigate('/dashboard');
     },
     onError: (err) => {
-      // Error is displayed via submitMutation.error in the JSX
+      toast.error(err.message || 'Failed to submit assessment');
     },
   });
 
-  // ── Event handlers ─────────────────────────────────────────────────────
   const handleSelectOption = (questionId, option) => {
     setSelectedAnswers(prev => ({
       ...prev,
-      [questionId]: option
+      [questionId]: option,
     }));
   };
 
@@ -67,104 +75,138 @@ const OnboardingAssessment = () => {
 
   const handleSubmit = () => {
     if (Object.keys(selectedAnswers).length < questions.length) {
-      alert('Please answer all questions before submitting.');
+      toast.error('Please answer all questions before submitting.');
       return;
     }
 
     const formattedAnswers = Object.keys(selectedAnswers).map(qId => ({
       questionId: qId,
-      selectedAnswer: selectedAnswers[qId]
+      selectedAnswer: selectedAnswers[qId],
     }));
 
     submitMutation.mutate(formattedAnswers);
   };
 
-  // ── Loading state ──────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-4">
-        <Loader className="animate-spin h-10 w-10 text-indigo-600" />
-        <p className="text-gray-500 font-medium">Loading placement quiz...</p>
+      <div className="min-h-[65vh] flex flex-col items-center justify-center space-y-4">
+        <div className="animate-spin h-10 w-10 border-3 border-indigo-600 border-t-transparent rounded-full" />
+        <p className="text-slate-500 font-medium text-sm">Preparing diagnostic questions...</p>
       </div>
     );
   }
 
-  // ── Submitting state (AI analysis animation) ───────────────────────────
+  // ── AI Calibration in progress ─────────────────────────────────────────
   if (submitMutation.isPending) {
     return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center px-4 text-center">
-        <div className="relative flex items-center justify-center mb-6">
-          <div className="animate-ping absolute inline-flex h-16 w-16 rounded-full bg-indigo-400 opacity-25"></div>
-          <div className="bg-indigo-600 p-5 rounded-full relative">
+      <div className="min-h-[70vh] flex flex-col items-center justify-center px-4 text-center space-y-6">
+        <div className="relative flex items-center justify-center">
+          <div className="animate-ping absolute inline-flex h-20 w-20 rounded-full bg-indigo-400 opacity-20" />
+          <div className="h-16 w-16 bg-gradient-to-tr from-indigo-600 to-violet-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-500/30">
             <Sparkles className="h-8 w-8 text-white animate-pulse" />
           </div>
         </div>
-        <h2 className="text-2xl font-bold text-gray-900 mb-2">Generating your customized learning path</h2>
-        <p className="text-gray-500 max-w-md">
-          Please wait a few seconds while we design your personalized timeline...
-        </p>
+        <div className="space-y-2">
+          <h2 className="text-2xl font-extrabold text-slate-900">
+            AI is analyzing your diagnostic score...
+          </h2>
+          <p className="text-slate-500 text-sm max-w-md mx-auto">
+            Determining your topic mastery, filtering out already-known modules, and building your personalized learning roadmap.
+          </p>
+        </div>
       </div>
     );
   }
 
   const currentQuestion = questions[currentQuestionIndex];
   const answeredCount = Object.keys(selectedAnswers).length;
-  const progressPercent = questions.length > 0 ? Math.round(((currentQuestionIndex + 1) / questions.length) * 100) : 0;
+  const progressPercent = questions.length > 0
+    ? Math.round(((currentQuestionIndex + 1) / questions.length) * 100)
+    : 0;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-10">
-      <div className="mb-8">
-        <h1 className="text-2xl font-extrabold text-gray-900">{courseTitle} Placement Assessment</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Complete these quick questions. Your answers will identify skipped topics or custom timelines.
-        </p>
-        
-        {/* Progress Bar */}
-        <div className="mt-6">
-          <div className="flex justify-between text-xs font-semibold text-gray-400 mb-2">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+      {/* ── Assessment Header ── */}
+      <div className="space-y-4">
+        <div className="flex items-center space-x-2 text-indigo-600 font-bold text-xs uppercase tracking-wider">
+          <BrainCircuit className="h-4 w-4" />
+          <span>Diagnostic Assessment</span>
+        </div>
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+            {courseTitle}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Answer honestly without looking up solutions. High scores bypass modules you already know, saving you study time.
+          </p>
+        </div>
+
+        {/* Stepper Progress Bar */}
+        <div className="space-y-2 pt-2">
+          <div className="flex justify-between text-xs font-semibold text-slate-400">
             <span>Question {currentQuestionIndex + 1} of {questions.length}</span>
-            <span>{progressPercent}% Complete</span>
+            <span>{answeredCount} of {questions.length} Answered ({progressPercent}%)</span>
           </div>
-          <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
-            <div 
-              className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
+          <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+            <div
+              className="bg-indigo-600 h-full rounded-full transition-all duration-300 ease-out"
               style={{ width: `${progressPercent}%` }}
-            ></div>
+            />
           </div>
         </div>
       </div>
 
       {(error || submitMutation.error) && (
-        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-6 rounded-r-lg">
-          <p className="text-sm text-red-700 font-medium">{(error || submitMutation.error).message}</p>
+        <div className="bg-red-50 border border-red-200 p-4 rounded-xl text-sm text-red-700 font-medium">
+          {(error || submitMutation.error).message}
         </div>
       )}
 
+      {/* ── Question Card ── */}
       {currentQuestion && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-md p-8 mb-8">
-          <span className="bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full uppercase tracking-wider">
-            Tag: {currentQuestion.skillTag}
-          </span>
-          <h2 className="text-xl font-bold text-gray-900 mt-4 mb-6">
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-md p-6 sm:p-8 space-y-6">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+              Topic: {currentQuestion.skillTag}
+            </span>
+            <span className="text-xs text-slate-400 font-medium">
+              Single Choice
+            </span>
+          </div>
+
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">
             {currentQuestion.question}
           </h2>
 
-          <div className="space-y-4">
+          <div className="space-y-3 pt-2">
             {currentQuestion.options.map((option, idx) => {
               const isSelected = selectedAnswers[currentQuestion._id] === option;
+              const optionLetter = String.fromCharCode(65 + idx);
+
               return (
                 <button
                   key={idx}
                   onClick={() => handleSelectOption(currentQuestion._id, option)}
-                  className={`w-full text-left p-4 rounded-xl border font-medium transition-all duration-200 flex items-center justify-between ${
+                  className={`w-full text-left p-4 rounded-2xl border font-medium transition-all duration-200 flex items-center justify-between gap-3 cursor-pointer ${
                     isSelected
-                      ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 shadow-sm'
-                      : 'border-gray-200 hover:border-indigo-300 hover:bg-gray-50 text-gray-700'
+                      ? 'border-indigo-600 bg-indigo-50/40 text-indigo-950 shadow-xs ring-1 ring-indigo-500/20'
+                      : 'border-slate-200 hover:border-indigo-300 hover:bg-slate-50/70 text-slate-700 bg-white'
                   }`}
                 >
-                  <span>{option}</span>
+                  <div className="flex items-center space-x-3.5">
+                    <span className={`h-7 w-7 rounded-lg flex items-center justify-center text-xs font-bold transition-colors ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}>
+                      {optionLetter}
+                    </span>
+                    <span className="text-sm font-medium">{option}</span>
+                  </div>
                   {isSelected && (
-                    <CheckCircle className="h-5 w-5 text-indigo-600 flex-shrink-0" />
+                    <div className="h-5 w-5 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                      <Check className="h-3 w-3 stroke-[3]" />
+                    </div>
                   )}
                 </button>
               );
@@ -173,32 +215,34 @@ const OnboardingAssessment = () => {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      {/* ── Navigation Actions ── */}
+      <div className="flex items-center justify-between pt-2">
         <button
           onClick={handlePrev}
           disabled={currentQuestionIndex === 0}
-          className="bg-white border border-gray-200 text-gray-700 font-semibold px-6 py-3 rounded-xl hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="inline-flex items-center space-x-1.5 px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs sm:text-sm font-semibold hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-xs"
         >
-          Previous
+          <ArrowLeft className="h-4 w-4" />
+          <span>Previous</span>
         </button>
 
         {currentQuestionIndex < questions.length - 1 ? (
           <button
             onClick={handleNext}
             disabled={!selectedAnswers[currentQuestion?._id]}
-            className="bg-indigo-600 text-white font-semibold px-6 py-3 rounded-xl hover:bg-indigo-700 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+            className="inline-flex items-center space-x-1.5 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm shadow-indigo-600/20 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            <span>Next</span>
+            <span>Next Question</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         ) : (
           <button
             onClick={handleSubmit}
             disabled={answeredCount < questions.length}
-            className="bg-indigo-600 text-white font-semibold px-8 py-3 rounded-xl hover:bg-indigo-700 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+            className="inline-flex items-center space-x-2 px-7 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition-all shadow-md shadow-indigo-600/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            <span>Submit Assessment</span>
-            <CheckCircle className="h-4 w-4" />
+            <ShieldCheck className="h-4 w-4" />
+            <span>Generate My AI Path</span>
           </button>
         )}
       </div>

@@ -26,7 +26,17 @@ const parseYouTubeUrl = (url) => {
     startTime = parseInt(startMatch[1], 10);
   }
 
-  return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&rel=0&modestbranding=1${startTime ? `&start=${startTime}` : ''}`;
+  let endTime = 0;
+  const endMatch = url.match(/[?&]end=(\d+)/);
+  if (endMatch) {
+    endTime = parseInt(endMatch[1], 10);
+  }
+
+  let embedUrl = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&rel=0&modestbranding=1`;
+  if (startTime) embedUrl += `&start=${startTime}`;
+  if (endTime) embedUrl += `&end=${endTime}`;
+
+  return embedUrl;
 };
 
 // Parse Vimeo URLs

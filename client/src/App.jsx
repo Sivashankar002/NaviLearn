@@ -11,12 +11,14 @@ import AdminCourseDetail from './pages/AdminCourseDetail';
 import EnrollCourses from './pages/EnrollCourses';
 import OnboardingAssessment from './pages/OnboardingAssessment';
 import AcceptInvite from './pages/AcceptInvite';
+import { Toaster } from 'sonner';
 
 function App() {
   return (
     <Router>
       <AuthProvider>
-        <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+        <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 selection:bg-indigo-500 selection:text-white">
+          <Toaster position="top-right" richColors closeButton />
           <Navbar />
           <main className="flex-grow">
             <Routes>

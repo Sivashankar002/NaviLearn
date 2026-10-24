@@ -3,23 +3,31 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../utils/api';
-import { Settings, Plus, Trash2, Loader, UserPlus, ShieldCheck } from 'lucide-react';
-import clientLogger from '../utils/logger';
+import {
+  Settings,
+  Plus,
+  Trash2,
+  UserPlus,
+  ShieldCheck,
+  BookOpen,
+  ArrowRight,
+  TrendingUp,
+  Users,
+  Award,
+  ChevronRight
+} from 'lucide-react';
+import { toast } from 'sonner';
 
 const AdminCatalog = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // ── New Course Form State (only 2 fields — useState is fine here) ──────
   const [newTitle, setNewTitle] = useState('');
   const [newDescription, setNewDescription] = useState('');
 
-  // ── New Admin Form State ────────────────────────────────────────────────
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [adminSuccessMsg, setAdminSuccessMsg] = useState('');
 
   // ── Query: Fetch all courses ───────────────────────────────────────────
   const {
@@ -38,43 +46,41 @@ const AdminCatalog = () => {
         method: 'POST',
         body: JSON.stringify(newCourse),
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['adminCourses'] });
       setNewTitle('');
       setNewDescription('');
+      toast.success('Course created successfully!', {
+        description: `"${data.title}" has been initialized in your curriculum.`,
+      });
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error('Failed to create course', { description: err.message });
     },
   });
 
-  // ── Mutation: Delete a course (optimistic) ─────────────────────────────
+  // ── Mutation: Delete a course ──────────────────────────────────────────
   const deleteMutation = useMutation({
     mutationFn: (courseId) =>
       apiFetch(`/api/courses/${courseId}`, {
         method: 'DELETE',
       }),
     onMutate: async (courseId) => {
-      // Cancel any outgoing refetches to avoid overwriting optimistic update
       await queryClient.cancelQueries({ queryKey: ['adminCourses'] });
-
-      // Snapshot the previous value for rollback
       const previousCourses = queryClient.getQueryData(['adminCourses']);
-
-      // Optimistically remove the course from the cache
       queryClient.setQueryData(['adminCourses'], (old) =>
         old?.filter(c => c._id !== courseId) || []
       );
-
       return { previousCourses };
     },
+    onSuccess: () => {
+      toast.success('Course deleted successfully');
+    },
     onError: (err, courseId, context) => {
-      // Rollback to previous value on error
       queryClient.setQueryData(['adminCourses'], context.previousCourses);
-      alert(err.message);
+      toast.error('Failed to delete course', { description: err.message });
     },
     onSettled: () => {
-      // Always refetch after error or success to ensure consistency
       queryClient.invalidateQueries({ queryKey: ['adminCourses'] });
     },
   });
@@ -86,182 +92,251 @@ const AdminCatalog = () => {
         method: 'POST',
         body: JSON.stringify(adminData),
       }),
-    onSuccess: (data) => {
-      setAdminSuccessMsg(`Invitation email sent to "${adminEmail}"! They can click the link to set their password.`);
+    onSuccess: () => {
+      toast.success(`Invitation email sent to ${adminEmail}!`, {
+        description: 'The instructor can set their password and join your portal.',
+      });
       setAdminName('');
       setAdminEmail('');
-      setTimeout(() => setAdminSuccessMsg(''), 7000);
     },
     onError: (err) => {
-      alert(err.message || 'Failed to send admin invitation');
+      toast.error('Invitation failed', { description: err.message || 'Could not send invitation email' });
     },
   });
 
   const handleCreateCourse = (e) => {
     e.preventDefault();
-    if (!newTitle) return;
-    createMutation.mutate({ title: newTitle, description: newDescription });
+    if (!newTitle.trim()) return;
+    createMutation.mutate({ title: newTitle.trim(), description: newDescription.trim() });
   };
 
   const handleCreateAdmin = (e) => {
     e.preventDefault();
-    if (!adminName || !adminEmail) return;
-    createAdminMutation.mutate({ name: adminName, email: adminEmail });
+    if (!adminName.trim() || !adminEmail.trim()) return;
+    createAdminMutation.mutate({ name: adminName.trim(), email: adminEmail.trim() });
   };
 
-  const handleDeleteCourse = (courseId, e) => {
+  const handleDeleteCourse = (courseId, title, e) => {
     e.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this course?')) return;
-    deleteMutation.mutate(courseId);
+    if (window.confirm(`Are you sure you want to permanently delete "${title}" and all associated learner progress?`)) {
+      deleteMutation.mutate(courseId);
+    }
   };
 
-  // ── Loading state ──────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-4">
-        <Loader className="animate-spin h-10 w-10 text-indigo-600" />
-        <p className="text-gray-500 font-medium">Loading Administrator Console...</p>
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+        <div className="h-28 bg-slate-200 animate-shimmer rounded-3xl" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="h-24 bg-slate-200 animate-shimmer rounded-2xl" />
+            <div className="h-24 bg-slate-200 animate-shimmer rounded-2xl" />
+          </div>
+          <div className="h-72 bg-slate-200 animate-shimmer rounded-2xl" />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Header Panel */}
-      <div className="bg-white rounded-2xl p-8 border border-gray-100 shadow-md mb-10">
-        <div className="flex items-center space-x-3">
-          <div className="bg-violet-100 p-3 rounded-xl">
-            <Settings className="h-6 w-6 text-violet-600" />
+    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      {/* ── Admin Command Header ── */}
+      <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-xl text-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="flex items-center space-x-4">
+            <div className="h-12 w-12 rounded-2xl bg-indigo-500/20 border border-indigo-400/20 flex items-center justify-center text-indigo-300">
+              <Settings className="h-6 w-6" />
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/20">
+                Administrator Console
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
+                Curriculum & Team Management
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                Logged in as <span className="font-semibold text-white">{user?.name}</span> ({user?.email})
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-3xl font-extrabold text-gray-900">Admin Panel</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              Welcome back, administrator <span className="font-semibold text-violet-600">{user?.name}</span>.
-            </p>
+
+          <div className="flex items-center space-x-4">
+            <div className="bg-white/10 px-4 py-2.5 rounded-2xl border border-white/10 backdrop-blur-md">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                Active Curriculums
+              </span>
+              <span className="text-xl font-extrabold text-white">
+                {courses.length}
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
       {error && (
-        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-8 rounded-r-lg">
-          <p className="text-sm text-red-700 font-medium">{error.message}</p>
+        <div className="bg-red-50 border border-red-200 p-4 rounded-2xl text-sm text-red-700 font-medium">
+          {error.message}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-        {/* Left Panel: Course Catalog Grid */}
-        <div className="lg:col-span-2 space-y-6">
-          <h2 className="text-xl font-extrabold text-gray-900">Manage Course Curriculum</h2>
-          <div className="grid grid-cols-1 gap-6">
-            {courses.map((course) => (
-              <div
-                key={course._id}
-                onClick={() => navigate(`/admin/courses/${course._id}`)}
-                className="bg-white rounded-2xl border border-gray-100 p-6 shadow-md hover:shadow-lg transition-all duration-200 flex justify-between items-center cursor-pointer group"
-              >
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">
-                    {course.title}
-                  </h3>
-                  <p className="text-gray-500 text-sm line-clamp-2 mt-1">{course.description}</p>
-                </div>
-                <button
-                  onClick={(e) => handleDeleteCourse(course._id, e)}
-                  className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-100 transition-colors"
-                >
-                  <Trash2 className="h-5 w-5" />
-                </button>
-              </div>
-            ))}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* ── Left Column: Course Curriculum List ── */}
+        <div className="lg:col-span-2 space-y-4">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-lg font-bold text-slate-900">
+              Manage Course Curriculum
+            </h2>
+            <span className="text-xs text-slate-500">
+              Click any course to manage modules, quizzes & analytics
+            </span>
           </div>
+
+          {courses.length === 0 ? (
+            <div className="text-center py-12 bg-white rounded-3xl border border-slate-200/80 p-8 space-y-2">
+              <BookOpen className="h-10 w-10 text-slate-300 mx-auto" />
+              <h4 className="font-bold text-slate-800">No courses created yet</h4>
+              <p className="text-xs text-slate-500">Use the form on the right to publish your first course.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {courses.map((course) => (
+                <div
+                  key={course._id}
+                  onClick={() => navigate(`/admin/courses/${course._id}`)}
+                  className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all duration-200 flex justify-between items-center cursor-pointer group"
+                >
+                  <div className="space-y-1 pr-4">
+                    <div className="flex items-center space-x-2">
+                      <h3 className="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                        {course.title}
+                      </h3>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                        {course.modules?.length || 0} Modules
+                      </span>
+                    </div>
+                    <p className="text-slate-500 text-xs line-clamp-2 leading-relaxed">
+                      {course.description || 'No description provided.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center space-x-3 shrink-0">
+                    <button
+                      onClick={(e) => handleDeleteCourse(course._id, course.title, e)}
+                      title="Delete Course"
+                      className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                    <ChevronRight className="h-5 w-5 text-slate-300 group-hover:text-indigo-600 transition-colors" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Right Panel: Create Forms */}
-        <div className="lg:col-span-1 space-y-8">
+        {/* ── Right Column: Actions & Forms ── */}
+        <div className="lg:col-span-1 space-y-6">
           {/* Create New Course Card */}
-          <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-md">
-            <h3 className="text-lg font-bold text-gray-900 mb-6 flex items-center space-x-2">
-              <Plus className="h-5 w-5 text-indigo-600" />
-              <span>Create New Course</span>
-            </h3>
+          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-5">
+            <div className="flex items-center space-x-2.5">
+              <div className="h-8 w-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <Plus className="h-4 w-4" />
+              </div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Create New Course
+              </h3>
+            </div>
+
             <form onSubmit={handleCreateCourse} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Course Title</label>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Course Title
+                </label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g., Algorithms & Structures"
-                  className="w-full p-3 rounded-xl border border-gray-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-sm"
+                  placeholder="e.g., Mastering System Design"
+                  className="w-full p-3 rounded-xl border border-slate-200 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 outline-none text-xs sm:text-sm transition-all"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Description</label>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Course Summary
+                </label>
                 <textarea
-                  rows="3"
+                  rows={3}
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="Short course description summary..."
-                  className="w-full p-3 rounded-xl border border-gray-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none text-sm resize-none"
-                ></textarea>
+                  placeholder="Outline topics covered and target audience..."
+                  className="w-full p-3 rounded-xl border border-slate-200 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 outline-none text-xs sm:text-sm resize-none transition-all"
+                />
               </div>
+
               <button
                 type="submit"
                 disabled={createMutation.isPending}
-                className="w-full bg-indigo-600 text-white font-semibold text-sm p-3 rounded-xl hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-50"
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs sm:text-sm p-3 rounded-xl transition-all shadow-sm shadow-indigo-600/20 disabled:opacity-50 cursor-pointer"
               >
                 {createMutation.isPending ? 'Creating...' : 'Create Course'}
               </button>
             </form>
           </div>
 
-          {/* Invite New Admin Card */}
-          <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-md">
-            <h3 className="text-lg font-bold text-gray-900 mb-2 flex items-center space-x-2">
-              <UserPlus className="h-5 w-5 text-violet-600" />
-              <span>Invite New Administrator</span>
-            </h3>
-            <p className="text-xs text-gray-500 mb-6">
-              Send an email invitation link for a new course creator/admin to set their password and join.
-            </p>
-
-            {adminSuccessMsg && (
-              <div className="bg-emerald-50 border-l-4 border-emerald-500 p-3 mb-4 rounded-r-lg flex items-center space-x-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-600 shrink-0" />
-                <p className="text-xs text-emerald-800 font-medium">{adminSuccessMsg}</p>
+          {/* Invite Administrator Card */}
+          <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+            <div className="flex items-center space-x-2.5">
+              <div className="h-8 w-8 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
+                <UserPlus className="h-4 w-4" />
               </div>
-            )}
-
-            <form onSubmit={handleCreateAdmin} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Full Name</label>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Invite Co-Instructor
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Sends an activation email to join
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreateAdmin} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Full Name
+                </label>
                 <input
                   type="text"
                   required
                   value={adminName}
                   onChange={(e) => setAdminName(e.target.value)}
-                  placeholder="e.g., Dr. Sarah Jenkins"
-                  className="w-full p-3 rounded-xl border border-gray-200 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 outline-none text-sm"
+                  placeholder="Prof. Alex Mercer"
+                  className="w-full p-2.5 rounded-xl border border-slate-200 focus:border-violet-600 focus:ring-2 focus:ring-violet-500/20 outline-none text-xs sm:text-sm transition-all"
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Email Address</label>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Email Address
+                </label>
                 <input
                   type="email"
                   required
                   value={adminEmail}
                   onChange={(e) => setAdminEmail(e.target.value)}
                   placeholder="instructor@university.edu"
-                  className="w-full p-3 rounded-xl border border-gray-200 focus:border-violet-500 focus:ring-1 focus:ring-violet-500 outline-none text-sm"
+                  className="w-full p-2.5 rounded-xl border border-slate-200 focus:border-violet-600 focus:ring-2 focus:ring-violet-500/20 outline-none text-xs sm:text-sm transition-all"
                 />
               </div>
+
               <button
                 type="submit"
                 disabled={createAdminMutation.isPending}
-                className="w-full bg-violet-600 text-white font-semibold text-sm p-3 rounded-xl hover:bg-violet-700 transition-colors shadow-sm disabled:opacity-50"
+                className="w-full bg-violet-600 hover:bg-violet-700 text-white font-semibold text-xs sm:text-sm p-3 rounded-xl transition-all shadow-sm shadow-violet-600/20 disabled:opacity-50 cursor-pointer"
               >
-                {createAdminMutation.isPending ? 'Sending Invitation...' : 'Send Admin Invitation Email'}
+                {createAdminMutation.isPending ? 'Sending...' : 'Send Invitation Email'}
               </button>
             </form>
           </div>
