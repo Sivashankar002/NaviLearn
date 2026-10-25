@@ -14,7 +14,6 @@ import {
   Clock,
   Layers,
   FileText,
-  Lightbulb,
   Zap,
   TrendingUp,
   Flame,
@@ -34,7 +33,7 @@ const Dashboard = () => {
   // ── Local UI state ──
   const [selectedCourseId, setSelectedCourseId] = useState(null);
   const [activeModule, setActiveModule] = useState(null);
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'notes' | 'insights'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'notes'
   const [userNote, setUserNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
 
@@ -450,17 +449,6 @@ const Dashboard = () => {
                                   <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />
                                 )}
                               </button>
-                              <button
-                                onClick={() => setActiveTab('insights')}
-                                className={`pb-3 text-xs font-bold uppercase tracking-wider transition-all cursor-pointer border-b-2 flex items-center space-x-1.5 ${
-                                  activeTab === 'insights'
-                                    ? 'border-indigo-600 text-indigo-600'
-                                    : 'border-transparent text-slate-400 hover:text-slate-600'
-                                }`}
-                              >
-                                <Lightbulb className="h-3.5 w-3.5" />
-                                <span>AI Key Points</span>
-                              </button>
                             </div>
 
                             {/* Tab Content: Overview */}
@@ -491,19 +479,6 @@ const Dashboard = () => {
                                   rows={5}
                                   className="w-full p-3.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono bg-slate-50/50"
                                 />
-                              </div>
-                            )}
-
-                            {/* Tab Content: AI Key Points */}
-                            {activeTab === 'insights' && (
-                              <div className="bg-indigo-50/50 rounded-2xl p-4 border border-indigo-100/70 space-y-2.5">
-                                <div className="flex items-center space-x-2 text-indigo-900 font-bold text-xs uppercase tracking-wider">
-                                  <Sparkles className="h-4 w-4 text-indigo-600" />
-                                  <span>Key Algorithm Takeaway</span>
-                                </div>
-                                <p className="text-xs text-indigo-950/80 leading-relaxed">
-                                  Pay close attention to worst-case boundary checks and memory constraints. For technical interviews, be ready to state the exact time and space complexity before writing code.
-                                </p>
                               </div>
                             )}
                           </div>
