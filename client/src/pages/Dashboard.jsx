@@ -366,7 +366,7 @@ const Dashboard = () => {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-                    {/* ── Left 2 Columns: Video Cinema & Study Workspace ── */}
+                    {/* ── Left 2 Columns: Video Player & Study Workspace ── */}
                     <div className="lg:col-span-2 space-y-6">
                       {/* Onboarding Assessment Summary */}
                       {timelineData && (() => {
@@ -392,7 +392,7 @@ const Dashboard = () => {
 
                       {activeModule ? (
                         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-                          {/* 16:9 Cinema Container */}
+                          {/* 16:9 Video Player Container */}
                           <div className="aspect-video w-full bg-slate-950 overflow-hidden relative">
                             <VideoPlayer url={activeModule.contentUrl} title={activeModule.title} />
                           </div>
@@ -614,7 +614,7 @@ const Dashboard = () => {
                                           <button
                                             onClick={() => setActiveModule(module)}
                                             className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-indigo-300 hover:text-indigo-600 text-slate-600 transition-colors shrink-0 cursor-pointer shadow-2xs"
-                                            title="Load this bypassed lesson into the cinema player"
+                                            title="Open this lesson in the video player"
                                           >
                                             Study Anyway
                                           </button>
