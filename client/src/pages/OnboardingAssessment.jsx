@@ -45,7 +45,7 @@ const OnboardingAssessment = () => {
         });
       } catch (e) {}
       toast.success('🎉 AI Path Generated!', {
-        description: 'Your diagnostic results were analyzed. Your custom curriculum is ready.',
+        description: 'Your onboarding assessment results were analyzed. Your custom curriculum is ready.',
       });
       navigate('/dashboard');
     },
@@ -91,7 +91,7 @@ const OnboardingAssessment = () => {
     return (
       <div className="min-h-[65vh] flex flex-col items-center justify-center space-y-4">
         <div className="animate-spin h-10 w-10 border-3 border-indigo-600 border-t-transparent rounded-full" />
-        <p className="text-slate-500 font-medium text-sm">Preparing diagnostic questions...</p>
+        <p className="text-slate-500 font-medium text-sm">Preparing onboarding assessment questions...</p>
       </div>
     );
   }
@@ -108,7 +108,7 @@ const OnboardingAssessment = () => {
         </div>
         <div className="space-y-2">
           <h2 className="text-2xl font-extrabold text-slate-900">
-            AI is analyzing your diagnostic score...
+            Analyzing your onboarding assessment score...
           </h2>
           <p className="text-slate-500 text-sm max-w-md mx-auto">
             Determining your topic mastery, filtering out already-known modules, and building your personalized learning roadmap.
@@ -130,7 +130,7 @@ const OnboardingAssessment = () => {
       <div className="space-y-4">
         <div className="flex items-center space-x-2 text-indigo-600 font-bold text-xs uppercase tracking-wider">
           <BrainCircuit className="h-4 w-4" />
-          <span>Diagnostic Assessment</span>
+          <span>Onboarding Assessment</span>
         </div>
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">

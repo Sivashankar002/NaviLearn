@@ -8,7 +8,8 @@ import config from '../config';
 //   We need the raw API base URL to construct the EventSource URL below.
 //   apiFetch() adds this automatically for REST calls, but EventSource
 //   requires a full URL string since it's a browser-native API, not our wrapper.
-import { Settings, Plus, Video, HelpCircle, ArrowLeft, Loader, Pencil, Trash2, X, Check, Mail, GitBranch, Clock } from 'lucide-react';
+import { Settings, Plus, Video, HelpCircle, ArrowLeft, Loader, Pencil, Trash2, X, Check, Mail, GitBranch, Clock, ShieldAlert, AlertTriangle, Users, CheckCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import clientLogger from '../utils/logger';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -139,12 +140,19 @@ const AdminCourseDetail = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const ROWS_PER_PAGE = 10;
 
+  // ── Blast-Radius Confirmation Gate Modal State (Agentic Pattern C9) ────
+  const [blastModal, setBlastModal] = useState({
+    isOpen: false,
+    type: null, // 'edit_module' | 'delete_module'
+    targetModule: null,
+    pendingData: null,
+  });
+
   // ── Query: Fetch course analytics for stats and student logs ───────────
   const { data: analytics, isLoading: analyticsLoading } = useQuery({
     queryKey: ['courseAnalytics', courseId],
     queryFn: () => apiFetch(`/api/courses/${courseId}/analytics`),
-    enabled: activeTab === 'analytics',
-    staleTime: 0, // Override global 2m cache: always fetch fresh on mount for real-time dashboards
+    staleTime: 30000, // Keep fresh while allowing blast-radius impact preview on curriculum tab
   });
 
   const filteredLearners = (analytics?.learners || []).filter(learner =>
@@ -331,9 +339,10 @@ const AdminCourseDetail = () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
       queryClient.invalidateQueries({ queryKey: ['adminCourses'] });
       setEditingCourse(false);
+      toast.success('Course details updated successfully');
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error('Failed to update course', { description: err.message });
     },
   });
 
@@ -352,9 +361,10 @@ const AdminCourseDetail = () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
       queryClient.invalidateQueries({ queryKey: ['adminCourses'] });
       dispatchMod({ type: 'RESET' });
+      toast.success('New module initialized');
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error('Failed to add module', { description: err.message });
     },
   });
 
@@ -368,11 +378,15 @@ const AdminCourseDetail = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
       queryClient.invalidateQueries({ queryKey: ['adminCourses'] });
+      queryClient.invalidateQueries({ queryKey: ['courseAnalytics', courseId] });
       setEditingModuleId(null);
       setEditModuleData({});
+      toast.success('Module recalibrated successfully', {
+        description: 'New parameters synced across all enrolled learner paths.',
+      });
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error('Failed to update module', { description: err.message });
     },
   });
 
@@ -391,13 +405,17 @@ const AdminCourseDetail = () => {
       });
       return { previousCourse };
     },
+    onSuccess: () => {
+      toast.success('Module deleted from curriculum');
+    },
     onError: (err, moduleId, context) => {
       queryClient.setQueryData(['adminCourse', courseId], context.previousCourse);
-      alert(err.message);
+      toast.error('Failed to delete module', { description: err.message });
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
       queryClient.invalidateQueries({ queryKey: ['adminCourses'] });
+      queryClient.invalidateQueries({ queryKey: ['courseAnalytics', courseId] });
     },
   });
 
@@ -415,9 +433,10 @@ const AdminCourseDetail = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
       dispatchQuiz({ type: 'RESET' });
+      toast.success('Question added to placement assessment');
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error('Failed to add question', { description: err.message });
     },
   });
 
@@ -432,9 +451,10 @@ const AdminCourseDetail = () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
       setEditingQuestionId(null);
       setEditQuestionData({});
+      toast.success('Assessment question updated');
     },
     onError: (err) => {
-      alert(err.message);
+      toast.error('Failed to update question', { description: err.message });
     },
   });
 
@@ -453,9 +473,12 @@ const AdminCourseDetail = () => {
       });
       return { previousCourse };
     },
+    onSuccess: () => {
+      toast.success('Assessment question deleted');
+    },
     onError: (err, questionId, context) => {
       queryClient.setQueryData(['adminCourse', courseId], context.previousCourse);
-      alert(err.message);
+      toast.error('Failed to delete question', { description: err.message });
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['adminCourse', courseId] });
@@ -484,7 +507,7 @@ const AdminCourseDetail = () => {
     e.preventDefault();
     if (!quizForm.question || !quizForm.correctAnswer || !quizForm.skillTag) return;
     if (quizForm.options.some(opt => !opt)) {
-      alert('Please fill out all 4 options.');
+      toast.error('Please fill out all 4 options.');
       return;
     }
 
@@ -496,7 +519,7 @@ const AdminCourseDetail = () => {
     });
   };
 
-  // ── Module edit/delete handlers ────────────────────────────────────────
+  // ── Module edit/delete handlers with Blast-Radius Gate ─────────────────
   const startEditModule = (m) => {
     setEditingModuleId(m._id);
     setEditModuleData({
@@ -514,17 +537,40 @@ const AdminCourseDetail = () => {
     setEditModuleData({});
   };
 
-  const saveEditModule = () => {
-    if (!editModuleData.title || !editModuleData.duration) return;
-    editModuleMutation.mutate({
-      moduleId: editingModuleId,
-      data: { ...editModuleData, duration: Number(editModuleData.duration) },
+  const handleInitiateEditModule = () => {
+    if (!editModuleData.title || !editModuleData.duration) {
+      toast.error('Title and duration are required');
+      return;
+    }
+    const target = course?.modules?.find(m => m._id === editingModuleId);
+    setBlastModal({
+      isOpen: true,
+      type: 'edit_module',
+      targetModule: target,
+      pendingData: { ...editModuleData, duration: Number(editModuleData.duration) },
     });
   };
 
-  const handleDeleteModule = (moduleId) => {
-    if (!window.confirm('Are you sure you want to delete this module?')) return;
-    deleteModuleMutation.mutate(moduleId);
+  const handleInitiateDeleteModule = (moduleId) => {
+    const target = course?.modules?.find(m => m._id === moduleId);
+    setBlastModal({
+      isOpen: true,
+      type: 'delete_module',
+      targetModule: target,
+      pendingData: null,
+    });
+  };
+
+  const handleConfirmBlastAction = () => {
+    if (blastModal.type === 'edit_module') {
+      editModuleMutation.mutate({
+        moduleId: blastModal.targetModule._id,
+        data: blastModal.pendingData,
+      });
+    } else if (blastModal.type === 'delete_module') {
+      deleteModuleMutation.mutate(blastModal.targetModule._id);
+    }
+    setBlastModal({ isOpen: false, type: null, targetModule: null, pendingData: null });
   };
 
   // ── Question edit/delete handlers ──────────────────────────────────────
@@ -546,7 +592,7 @@ const AdminCourseDetail = () => {
   const saveEditQuestion = () => {
     if (!editQuestionData.question || !editQuestionData.correctAnswer || !editQuestionData.skillTag) return;
     if (editQuestionData.options.some(opt => !opt)) {
-      alert('Please fill out all 4 options.');
+      toast.error('Please fill out all 4 options.');
       return;
     }
     editQuestionMutation.mutate({
@@ -641,21 +687,19 @@ const AdminCourseDetail = () => {
           <div className="flex space-x-1.5 bg-gray-100 p-1.5 rounded-xl self-start w-fit">
             <button
               onClick={() => setCurriculumSubTab('modules')}
-              className={`px-5 py-2.5 text-xs font-bold rounded-lg transition-all ${
-                curriculumSubTab === 'modules'
+              className={`px-5 py-2.5 text-xs font-bold rounded-lg transition-all ${curriculumSubTab === 'modules'
                   ? 'bg-white text-indigo-600 shadow-sm'
                   : 'text-gray-500 hover:text-indigo-600'
-              }`}
+                }`}
             >
               Course Modules ({course.modules?.length || 0})
             </button>
             <button
               onClick={() => setCurriculumSubTab('assessment')}
-              className={`px-5 py-2.5 text-xs font-bold rounded-lg transition-all ${
-                curriculumSubTab === 'assessment'
+              className={`px-5 py-2.5 text-xs font-bold rounded-lg transition-all ${curriculumSubTab === 'assessment'
                   ? 'bg-white text-indigo-600 shadow-sm'
                   : 'text-gray-500 hover:text-indigo-600'
-              }`}
+                }`}
             >
               Assessment Questions ({course.assessment?.length || 0})
             </button>
@@ -792,16 +836,16 @@ const AdminCourseDetail = () => {
                               </div>
                               <div className="flex items-center space-x-2 pt-1">
                                 <button
-                                  onClick={saveEditModule}
+                                  onClick={handleInitiateEditModule}
                                   disabled={editModuleMutation.isPending}
-                                  className="flex items-center space-x-1.5 bg-green-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50"
+                                  className="flex items-center space-x-1.5 bg-indigo-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 cursor-pointer"
                                 >
                                   <Check className="h-3.5 w-3.5" />
-                                  <span>{editModuleMutation.isPending ? 'Saving...' : 'Save'}</span>
+                                  <span>{editModuleMutation.isPending ? 'Saving...' : 'Review & Calibrate'}</span>
                                 </button>
                                 <button
                                   onClick={cancelEditModule}
-                                  className="flex items-center space-x-1.5 bg-gray-100 text-gray-600 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-gray-200 transition-colors"
+                                  className="flex items-center space-x-1.5 bg-gray-100 text-gray-600 text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-gray-200 transition-colors cursor-pointer"
                                 >
                                   <X className="h-3.5 w-3.5" />
                                   <span>Cancel</span>
@@ -815,19 +859,19 @@ const AdminCourseDetail = () => {
                                 <p className="text-gray-500 text-xs mt-1">{m.description || 'No description'}</p>
                               </div>
                               <div className="flex items-center space-x-2">
-                                <div className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2.5 py-1 rounded-full">
+                                <div className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2.5 py-1 rounded-full font-mono">
                                   {m.duration} mins
                                 </div>
                                 <button
                                   onClick={() => startEditModule(m)}
-                                  className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                                  className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
                                   title="Edit module"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
                                 <button
-                                  onClick={() => handleDeleteModule(m._id)}
-                                  className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                  onClick={() => handleInitiateDeleteModule(m._id)}
+                                  className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                                   title="Delete module"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -938,7 +982,7 @@ const AdminCourseDetail = () => {
                     <span>Assessment Questions ({course.assessment?.length || 0})</span>
                   </h3>
                   {course.assessment?.length === 0 ? (
-                    <p className="text-gray-500 text-sm italic">No diagnostic questions added yet.</p>
+                    <p className="text-gray-500 text-sm italic">No onboarding assessment questions added yet.</p>
                   ) : (
                     <div className="space-y-4">
                       {course.assessment.map((q, idx) => (
@@ -1376,6 +1420,125 @@ const AdminCourseDetail = () => {
           ) : (
             <div className="text-center py-12 text-gray-400 bg-white border border-gray-100 rounded-2xl shadow-sm italic">Failed to load analytics dashboard database.</div>
           )}
+        </div>
+      )}
+
+      {/* ── Blast-Radius Confirmation Gate Modal (Agentic Design Pattern C9) ── */}
+      {blastModal.isOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
+              <div className="flex items-center space-x-2.5">
+                <div className="h-8 w-8 rounded-lg bg-indigo-950 border border-indigo-700/60 flex items-center justify-center text-indigo-400">
+                  <ShieldAlert className="h-4 w-4" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-mono font-semibold tracking-wider uppercase text-indigo-300 block">
+                    Blast-Radius Impact Assessment
+                  </span>
+                  <h3 className="text-sm font-bold text-white">
+                    {blastModal.type === 'delete_module' ? 'Confirm Module Deletion' : 'Confirm Live Module Recalibration'}
+                  </h3>
+                </div>
+              </div>
+              <button
+                onClick={() => setBlastModal({ isOpen: false, type: null, targetModule: null, pendingData: null })}
+                className="text-slate-400 hover:text-white p-1 rounded-md transition-colors cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-4 text-xs text-slate-600">
+              {/* Target Node */}
+              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
+                <span className="text-[10px] font-mono text-slate-400 uppercase block">Curriculum Node</span>
+                <p className="font-bold text-slate-900 text-sm truncate">{blastModal.targetModule?.title}</p>
+              </div>
+
+              {/* Impact Metrics Grid */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase block">Enrolled Learners</span>
+                  <span className="text-xl font-mono font-bold text-slate-900 mt-0.5 block">
+                    {analytics?.totalEnrolled || analytics?.learners?.length || 0}
+                  </span>
+                  <span className="text-[10px] text-slate-500">Active path subscriptions</span>
+                </div>
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase block">Stage Progress</span>
+                  <span className="text-xl font-mono font-bold text-indigo-600 mt-0.5 block">
+                    {analytics?.dropOffHeatmap?.find(h => h.moduleId === blastModal.targetModule?._id)?.stuckCount || 0}
+                  </span>
+                  <span className="text-[10px] text-slate-500">Learners currently at this topic</span>
+                </div>
+              </div>
+
+              {/* Delta preview if editing */}
+              {blastModal.type === 'edit_module' && blastModal.pendingData && (
+                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1 text-[11px]">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase block">Parameter Calibrations</span>
+                  {blastModal.targetModule?.duration !== blastModal.pendingData.duration && (
+                    <div className="flex items-center justify-between text-slate-700">
+                      <span>Duration:</span>
+                      <span className="font-mono font-medium">
+                        {blastModal.targetModule?.duration}m → {blastModal.pendingData.duration}m
+                      </span>
+                    </div>
+                  )}
+                  {blastModal.targetModule?.difficulty !== blastModal.pendingData.difficulty && (
+                    <div className="flex items-center justify-between text-slate-700">
+                      <span>Difficulty:</span>
+                      <span className="font-mono font-medium">
+                        {blastModal.targetModule?.difficulty} → {blastModal.pendingData.difficulty}
+                      </span>
+                    </div>
+                  )}
+                  {blastModal.targetModule?.contentUrl !== blastModal.pendingData.contentUrl && (
+                    <div className="text-slate-700 pt-0.5">
+                      <span className="text-slate-500 block">Video URL updated (bounds / timestamps will recalculate)</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Downstream Impact Notice */}
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-start space-x-2.5 text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <span className="font-bold text-[11px] uppercase tracking-wide block">Downstream Impact Notice</span>
+                  <p className="text-[11px] leading-relaxed text-amber-800">
+                    {blastModal.type === 'delete_module'
+                      ? 'Deleting this module will orphan completion records for learners who already mastered it, and recalibrate syllabus completion percentages across all students.'
+                      : 'Applying this update will synchronize video playback boundaries, durations, and notes in real-time across all active learner workspaces.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end space-x-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBlastModal({ isOpen: false, type: null, targetModule: null, pendingData: null })}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors cursor-pointer text-xs"
+                >
+                  Cancel & Review
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmBlastAction}
+                  className={`px-4 py-2 rounded-lg font-semibold text-white transition-colors cursor-pointer text-xs ${blastModal.type === 'delete_module'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                    }`}
+                >
+                  {blastModal.type === 'delete_module' ? 'Confirm Deletion' : 'Confirm & Apply Calibration'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

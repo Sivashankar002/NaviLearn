@@ -1,7 +1,6 @@
-import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, BookOpen, User as UserIcon, Sparkles, LayoutDashboard, Compass } from 'lucide-react';
+import { LogOut, BookOpen, LayoutDashboard, Compass } from 'lucide-react';
 import { toast } from 'sonner';
 
 const Navbar = () => {
@@ -11,6 +10,7 @@ const Navbar = () => {
 
   // Hide user session controls on account activation page to prevent session collision
   const isAcceptInvitePage = location.pathname === '/accept-invite';
+  const isLandingPage = location.pathname === '/';
 
   const handleLogout = () => {
     logout();
@@ -24,21 +24,15 @@ const Navbar = () => {
     <nav className="glass-nav sticky top-0 z-50 transition-all duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16 items-center">
-          {/* Brand Logo & Tagline */}
+          {/* Brand Logo */}
           <div className="flex items-center space-x-6">
             <Link to="/" className="flex items-center space-x-2.5 group">
               <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-violet-500 flex items-center justify-center shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform duration-200">
                 <BookOpen className="h-5 w-5 text-white" />
               </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-indigo-950 to-indigo-800 bg-clip-text text-transparent">
-                  NaviLearn
-                </span>
-                <span className="hidden sm:inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-indigo-50 text-indigo-700 border border-indigo-100/80">
-                  <Sparkles className="h-2.5 w-2.5 text-indigo-500" />
-                  <span>Adaptive AI</span>
-                </span>
-              </div>
+              <span className="text-xl font-extrabold tracking-tight bg-gradient-to-r from-slate-900 via-indigo-950 to-indigo-800 bg-clip-text text-transparent">
+                NaviLearn
+              </span>
             </Link>
 
             {/* Learner Navigation Links */}
@@ -46,22 +40,20 @@ const Navbar = () => {
               <div className="hidden sm:flex sm:items-center sm:space-x-1.5 ml-6">
                 <Link
                   to="/dashboard"
-                  className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 ${
-                    isActive('/dashboard')
+                  className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 ${isActive('/dashboard')
                       ? 'bg-indigo-50 text-indigo-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
-                  }`}
+                    }`}
                 >
                   <LayoutDashboard className="h-4 w-4" />
                   <span>Dashboard</span>
                 </Link>
                 <Link
                   to="/courses"
-                  className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 ${
-                    isActive('/courses')
+                  className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 ${isActive('/courses')
                       ? 'bg-indigo-50 text-indigo-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
-                  }`}
+                    }`}
                 >
                   <Compass className="h-4 w-4" />
                   <span>Course Catalog</span>
@@ -69,6 +61,24 @@ const Navbar = () => {
               </div>
             )}
           </div>
+
+          {/* Public Landing Section Links */}
+          {isLandingPage && !user && (
+            <div className="hidden md:flex items-center space-x-7">
+              <a href="#path-demo" className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors">
+                Adaptive Paths
+              </a>
+              <a href="#workspace" className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors">
+                Inside NaviLearn
+              </a>
+              <a href="#features" className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors">
+                Features
+              </a>
+              <a href="#how-it-works" className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors">
+                How It Works
+              </a>
+            </div>
+          )}
 
           {/* User Profile / Session Actions */}
           <div className="flex items-center space-x-3">
@@ -81,11 +91,10 @@ const Navbar = () => {
                   <span className="font-semibold text-xs text-slate-800 max-w-[120px] truncate">
                     {user.name}
                   </span>
-                  <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full ${
-                    user.role === 'Admin'
+                  <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full ${user.role === 'Admin'
                       ? 'bg-amber-50 text-amber-700 border border-amber-200/60'
                       : 'bg-indigo-50 text-indigo-700 border border-indigo-100'
-                  }`}>
+                    }`}>
                     {user.role}
                   </span>
                 </div>

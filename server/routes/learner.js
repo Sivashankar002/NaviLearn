@@ -34,13 +34,22 @@ const assessmentLimiter = rateLimit({
 // @access  Private
 router.get('/courses', protect, async (req, res) => {
   try {
-    const courses = await Course.find().select('-modules -assessment');
+    const courses = await Course.find().select('title description modules.duration createdBy createdAt updatedAt');
     const enrollments = await LearnerCourse.find({ learner: req.user.id });
 
     const coursesWithStatus = courses.map(course => {
       const enrollment = enrollments.find(e => e.course.toString() === course._id.toString());
+      const courseObj = course.toObject();
+      const moduleCount = Array.isArray(courseObj.modules) ? courseObj.modules.length : 0;
+      const totalDurationMinutes = Array.isArray(courseObj.modules)
+        ? courseObj.modules.reduce((sum, mod) => sum + (mod.duration || 0), 0)
+        : 0;
+      delete courseObj.modules;
+
       return {
-        ...course.toObject(),
+        ...courseObj,
+        moduleCount,
+        totalDurationMinutes,
         status: enrollment ? enrollment.status : 'Not Enrolled',
         enrollmentId: enrollment ? enrollment._id : null
       };

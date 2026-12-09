@@ -11,6 +11,7 @@ import AdminCourseDetail from './pages/AdminCourseDetail';
 import EnrollCourses from './pages/EnrollCourses';
 import OnboardingAssessment from './pages/OnboardingAssessment';
 import AcceptInvite from './pages/AcceptInvite';
+import LandingPage from './pages/LandingPage';
 import { Toaster } from 'sonner';
 
 function App() {
@@ -71,9 +72,9 @@ function App() {
                 }
               />
 
-              {/* Fallback Redirects */}
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              {/* Home & Fallback Routes */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>
         </div>

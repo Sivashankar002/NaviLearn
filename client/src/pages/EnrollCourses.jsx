@@ -1,10 +1,17 @@
-import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../utils/api';
-import { BookOpen, CheckCircle, Play, ArrowRight, Sparkles, Clock, Layers, Award } from 'lucide-react';
+import { BookOpen, CheckCircle, Play, ArrowRight, Clock, Layers } from 'lucide-react';
 import { CourseCardSkeleton } from '../components/Skeleton';
 import { toast } from 'sonner';
+
+const formatDuration = (totalMinutes) => {
+  if (!totalMinutes || totalMinutes <= 0) return '0m';
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hrs === 0) return `${mins}m`;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+};
 
 const EnrollCourses = () => {
   const navigate = useNavigate();
@@ -29,7 +36,7 @@ const EnrollCourses = () => {
     onSuccess: (data, courseId) => {
       queryClient.invalidateQueries({ queryKey: ['learnerCourses'] });
       queryClient.invalidateQueries({ queryKey: ['enrollments'] });
-      toast.success('Enrolled successfully! Launching diagnostic quiz...');
+      toast.success('Enrolled successfully! Launching onboarding assessment...');
       navigate(`/courses/${courseId}/assessment`);
     },
     onError: (err) => {
@@ -57,15 +64,14 @@ const EnrollCourses = () => {
     <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
       {/* ── Page Header ── */}
       <div className="text-center max-w-2xl mx-auto space-y-3">
-        <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold uppercase tracking-wider">
-          <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+        <div className="inline-flex items-center px-3 py-1 rounded-full bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold uppercase tracking-wider">
           <span>Adaptive Curriculums</span>
         </div>
         <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
           Explore Course Catalog
         </h1>
         <p className="text-sm sm:text-base text-slate-500 leading-relaxed">
-          Select a course below. Each course begins with an adaptive diagnostic assessment to calibrate your personalized curriculum.
+          Select a course below. Each course begins with an onboarding assessment to personalize your curriculum.
         </p>
       </div>
 
@@ -85,7 +91,12 @@ const EnrollCourses = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {courses.map((course) => {
             const isEnrolling = enrollMutation.isPending && enrollMutation.variables === course._id;
-            const moduleCount = course.modules?.length || 20;
+            const moduleCount = course.moduleCount ?? course.modules?.length ?? 0;
+            const totalDurationMinutes = course.totalDurationMinutes ?? (
+              Array.isArray(course.modules)
+                ? course.modules.reduce((sum, mod) => sum + (mod.duration || 0), 0)
+                : 0
+            );
 
             return (
               <div
@@ -122,11 +133,11 @@ const EnrollCourses = () => {
                   <div className="flex items-center space-x-4 pt-2 text-xs text-slate-500 border-t border-slate-100">
                     <div className="flex items-center space-x-1.5">
                       <Layers className="h-4 w-4 text-indigo-500" />
-                      <span>{moduleCount} Modules</span>
+                      <span>{moduleCount} {moduleCount === 1 ? 'Module' : 'Modules'}</span>
                     </div>
                     <div className="flex items-center space-x-1.5">
                       <Clock className="h-4 w-4 text-slate-400" />
-                      <span>~10 Hours</span>
+                      <span>{formatDuration(totalDurationMinutes)}</span>
                     </div>
                   </div>
                 </div>
@@ -159,14 +170,14 @@ const EnrollCourses = () => {
                       onClick={() => navigate(`/courses/${course._id}/assessment`)}
                       className="inline-flex items-center space-x-2 bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-all shadow-sm shadow-amber-500/20 cursor-pointer"
                     >
-                      <span>Take Diagnostic</span>
+                      <span>Take Onboarding Assessment</span>
                       <Play className="h-3.5 w-3.5 fill-current" />
                     </button>
                   )}
 
-                  {course.status === 'Active' && (
+                  {(course.status === 'Active' || course.status === 'Completed') && (
                     <button
-                      onClick={() => navigate('/dashboard')}
+                      onClick={() => navigate('/dashboard', { state: { courseId: course._id } })}
                       className="inline-flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition-all shadow-sm shadow-emerald-600/20 cursor-pointer"
                     >
                       <span>Go to Course</span>
